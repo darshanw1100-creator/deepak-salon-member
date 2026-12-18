@@ -47,6 +47,15 @@ input{flex:1;width:100%;border:0;outline:0;background:none;font:inherit;font-siz
 .btn.gold{background:linear-gradient(135deg,#c9a66b,#a8834a);color:#111}
 .btn.line{background:#fff;color:#111;border:1.5px solid #111;margin-top:12px}
 .btn:disabled{opacity:.55;cursor:wait}
+.tabs{display:grid;grid-template-columns:1fr 1fr;background:#f2efe9;border-radius:12px;padding:4px;margin-top:18px}
+.tabs button{border:0;background:none;font:inherit;font-size:14px;font-weight:600;padding:10px 6px;border-radius:9px;color:var(--soft);cursor:pointer}
+.tabs button[aria-pressed=true]{background:#111;color:#fff}
+.stat{border-radius:16px;padding:22px;text-align:center}
+.stat .big{font-family:'Cormorant Garamond',serif;font-size:30px;font-weight:700;line-height:1.1}
+.stat p{margin:6px 0 0;font-size:15px}
+.stat.ok{background:#111;color:#fff}.stat.ok .big{color:var(--gold2)}
+.stat.warn{background:#fff5df;color:#6b4800}
+.stat.off{background:#f2efe9;color:#333}
 .err{color:var(--bad);font-size:14px;margin:10px 0 0;min-height:1.2em}
 [hidden]{display:none!important}
 
@@ -100,9 +109,13 @@ footer a{color:#111;font-weight:600}
 <main>
   <section class="card" id="sCheck">
     <h1>Check your membership</h1>
-    <p class="lead">Enter your details exactly as given at the salon.</p>
+    <p class="lead" id="checkLead">Enter your details exactly as given at the salon.</p>
+    <div class="tabs" role="group" aria-label="Check with">
+      <button type="button" data-mode="full" aria-pressed="true">Name + mobile</button>
+      <button type="button" data-mode="phone" aria-pressed="false">Mobile only</button>
+    </div>
     <form id="fCheck" novalidate>
-      <div class="field">
+      <div class="field" id="nameField">
         <label for="name">Full name</label>
         <div class="in"><input id="name" autocomplete="name" maxlength="60" placeholder="e.g. Priya Kulkarni"></div>
         <small>First name and surname</small>
@@ -123,11 +136,15 @@ footer a{color:#111;font-weight:600}
         <div class="price">₹1,000 <span>/ 12 months</span></div>
         <ul class="perks">
           <li>Member rates on almost every service</li>
-          <li>Valid at all 4 branches</li>
+          <li>Valid at all our branches</li>
           <li>Renewal reminders on WhatsApp</li>
         </ul>
       </div>
       <form id="fJoin" novalidate>
+        <div class="field" id="jnameField" hidden>
+          <label for="jname">Your full name</label>
+          <div class="in"><input id="jname" autocomplete="name" maxlength="60" placeholder="e.g. Priya Kulkarni"></div>
+        </div>
         <div class="field">
           <label>Which branch will you visit?</label>
           <div class="chips" id="branches"></div>
@@ -191,11 +208,20 @@ $('#days').addEventListener('click', e => { const b = e.target.closest('[data-da
 $('#date').min = ist(); $('#date').max = ist(30);
 $('#date').addEventListener('change', () => { if($('#date').value) $('#days').querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', false)); });
 
+let mode = 'full';
+const fullName = v => v.trim().replace(/\s+/g,' ').split(' ').filter(w => /[a-z]/i.test(w)).length >= 2;
+document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if(!b) return;
+  mode = b.dataset.mode; document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  $('#nameField').hidden = mode === 'phone'; $('#eCheck').textContent = '';
+  $('#checkLead').textContent = mode === 'phone' ? 'Enter the mobile number you gave at the salon.' : 'Enter your details exactly as given at the salon.';
+  (mode === 'phone' ? $('#phone') : $('#name')).focus(); });
+
 $('#fCheck').addEventListener('submit', async e => {
   e.preventDefault();
   const name = $('#name').value.trim().replace(/\s+/g,' '), ph = digits($('#phone').value);
   $('#eCheck').textContent = '';
-  if(name.split(' ').filter(w => /[a-z]/i.test(w)).length < 2) return $('#eCheck').textContent = ERR.name;
+  if(mode === 'phone') return checkPhone(ph);
+  if(!fullName(name)) return $('#eCheck').textContent = ERR.name;
   if(ph.length !== 10) return $('#eCheck').textContent = ERR.phone;
   $('#bCheck').disabled = true; $('#bCheck').textContent = 'Checking…';
   try{
@@ -213,11 +239,32 @@ function card(cls, pill, name, label, value){
     <div class="meta"><div>${label}<b>${value}</b></div><div style="text-align:right">Plan<b>Member · 12 months</b></div></div></div>`;
 }
 
+async function checkPhone(ph){
+  if(ph.length !== 10) return $('#eCheck').textContent = ERR.phone;
+  $('#bCheck').disabled = true; $('#bCheck').textContent = 'Checking…';
+  try{
+    const r = await rpc('salon_member_check_phone', {p_phone: ph});
+    if(r.error) return $('#eCheck').textContent = ERR[r.error] || 'Something went wrong. Please try again.';
+    const box = $('#result');
+    if(r.status === 'active') box.innerHTML = `<div class="stat ok"><div class="big">✓ Active member</div><p>This number has an active membership. Check with your name to see the valid-till date.</p></div>`;
+    else if(r.status === 'expiring') box.innerHTML = `<div class="stat warn"><div class="big">Renew soon</div><p>This membership ends in the next 15 days. Renew to keep your member rates.</p></div>`;
+    else box.innerHTML = `<div class="stat off"><div class="big">No active membership</div><p>We couldn't find an active membership for this number. Join today:</p></div>`;
+    kind = r.status === 'expiring' ? 'renew' : 'join';
+    $('#bJoin').textContent = kind === 'renew' ? 'Renew membership · ₹1,000' : 'Become a member · ₹1,000';
+    $('#joinBox').hidden = r.status === 'active';
+    $('#jnameField').hidden = false;
+    show('#sResult'); scrollTo({top:0, behavior:'smooth'});
+  }catch(_){
+    $('#eCheck').textContent = 'Could not connect. Check your internet and try again.';
+  }finally{ $('#bCheck').disabled = false; $('#bCheck').textContent = 'Check membership'; }
+}
+
 function showResult(r, name){
+  $('#jnameField').hidden = true;
   const box = $('#result');
   if(r.status === 'active'){
     box.innerHTML = card('', '✓ Active', name, 'Valid till', fmt(r.end)) +
-      `<div class="note info">You get member rates at all 4 branches. Show this screen at billing.</div>`;
+      `<div class="note info">You get member rates at all our branches. Show this screen at billing.</div>`;
   }else if(r.status === 'expiring'){
     box.innerHTML = card('warn', 'Renew soon', name, 'Ends on', fmt(r.end)) +
       `<div class="note warn">Only ${r.days} day${r.days===1?'':'s'} left. Renew now to keep your member rates.</div>`;
@@ -238,7 +285,9 @@ function showResult(r, name){
 $('#fJoin').addEventListener('submit', async e => {
   e.preventDefault();
   $('#eJoin').textContent = ''; $('#bJoin').disabled = true;
-  const name = title($('#name').value), ph = digits($('#phone').value), date = $('#date').value || ist(day);
+  const raw = mode === 'phone' ? $('#jname').value : $('#name').value;
+  if(!fullName(raw)){ $('#bJoin').disabled = false; return $('#eJoin').textContent = ERR.name; }
+  const name = title(raw), ph = digits($('#phone').value), date = $('#date').value || ist(day);
   try{
     const r = await rpc('salon_member_request', {p_name:name, p_phone:ph, p_branch:branch, p_date:date, p_kind:kind});
     if(r.error) return $('#eJoin').textContent = ERR[r.error] || 'Something went wrong. Please try again.';
@@ -253,7 +302,7 @@ $('#fJoin').addEventListener('submit', async e => {
   }finally{ $('#bJoin').disabled = false; }
 });
 
-$('#bAgain').addEventListener('click', () => { $('#name').value = ''; $('#phone').value = ''; show('#sCheck'); $('#name').focus(); });
+$('#bAgain').addEventListener('click', () => { $('#name').value = ''; $('#phone').value = ''; $('#jname').value = ''; show('#sCheck'); (mode === 'phone' ? $('#phone') : $('#name')).focus(); });
 }
 </script>
 </body>
