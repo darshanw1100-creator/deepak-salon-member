@@ -28,6 +28,7 @@
   .s-active{background:#e9f6ee;color:var(--ok)}
   .s-expiring{background:#fbf3e2;color:var(--warn)}
   .s-expired,.s-none{background:#f6f6f6;color:#333}
+  .s-mismatch{background:#fdecea;color:var(--bad)}
   .perks{margin:10px 0 0;padding-left:18px;color:#333;font-size:14px}
   .muted{color:var(--mute);font-size:13px}
   [hidden]{display:none!important}
@@ -80,7 +81,7 @@
         <p class="err" id="eJoin"></p>
       </form>
     </div>
-    <button class="ghost" id="bAgain" type="button">Check another number</button>
+    <button class="ghost" id="bAgain" type="button">Check again</button>
   </section>
 
   <!-- Step 3: request sent -->
@@ -131,7 +132,7 @@ $('#fCheck').addEventListener('submit', async e => {
   if(ph.length !== 10) return $('#eCheck').textContent = ERR.phone;
   $('#bCheck').disabled = true;
   try{
-    const r = await rpc('salon_member_check', {p_phone: ph});
+    const r = await rpc('salon_member_check', {p_phone: ph, p_name: name});
     if(r.error) return $('#eCheck').textContent = ERR[r.error] || 'Something went wrong.';
     showResult(r, name);
   }catch(_){
@@ -149,12 +150,14 @@ function showResult(r, name){
     box.innerHTML = `<b>Renew soon</b>Hi ${esc(first)}, your membership ends on ${fmt(r.end)} (${r.days} day${r.days===1?'':'s'} left).`;
   }else if(r.status === 'expired'){
     box.innerHTML = `<b>Membership ended</b>Hi ${esc(first)}, your membership ended on ${fmt(r.end)}.`;
+  }else if(r.status === 'mismatch'){
+    box.innerHTML = `<b>Details don't match</b>The name doesn't match our records for this number. Please enter the name you gave at the salon, or ask at the counter.`;
   }else{
     box.innerHTML = `<b>Not a member yet</b>Hi ${esc(first)}, we couldn't find a membership for this number.`;
   }
   kind = (r.status === 'expired' || r.status === 'expiring') ? 'renew' : 'join';
   $('#bJoin').textContent = kind === 'renew' ? 'Renew membership – ₹1,000' : 'Become a member – ₹1,000';
-  $('#joinBox').hidden = r.status === 'active';
+  $('#joinBox').hidden = r.status === 'active' || r.status === 'mismatch';
   $('#date').min = todayIST(); $('#date').value = todayIST();
   $('#stepCheck').hidden = true; $('#stepResult').hidden = false;
 }
@@ -175,7 +178,7 @@ $('#fJoin').addEventListener('submit', async e => {
 });
 
 $('#bAgain').addEventListener('click', () => {
-  $('#stepResult').hidden = true; $('#stepCheck').hidden = false; $('#phone').value = ''; $('#phone').focus();
+  $('#stepResult').hidden = true; $('#stepCheck').hidden = false; $('#name').value = ''; $('#phone').value = ''; $('#name').focus();
 });
 
 function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
