@@ -109,18 +109,18 @@ footer a{color:#111;font-weight:600}
 <main>
   <section class="card" id="sCheck">
     <h1>Check your membership</h1>
-    <p class="lead" id="checkLead">Enter your details exactly as given at the salon.</p>
+    <p class="lead" id="checkLead">Enter the mobile number you gave at the salon.</p>
     <div class="tabs" role="group" aria-label="Check with">
-      <button type="button" data-mode="full" aria-pressed="true">Name + mobile</button>
-      <button type="button" data-mode="phone" aria-pressed="false">Mobile only</button>
+      <button type="button" data-mode="phone" aria-pressed="true">Mobile number</button>
+      <button type="button" data-mode="name" aria-pressed="false">Full name</button>
     </div>
     <form id="fCheck" novalidate>
-      <div class="field" id="nameField">
+      <div class="field" id="nameField" hidden>
         <label for="name">Full name</label>
         <div class="in"><input id="name" autocomplete="name" maxlength="60" placeholder="e.g. Priya Kulkarni"></div>
         <small>First name and surname</small>
       </div>
-      <div class="field">
+      <div class="field" id="phoneField">
         <label for="phone">Mobile number</label>
         <div class="in"><span>+91</span><input id="phone" inputmode="numeric" autocomplete="tel-national" maxlength="12" placeholder="98450 12345"></div>
       </div>
@@ -144,6 +144,10 @@ footer a{color:#111;font-weight:600}
         <div class="field" id="jnameField" hidden>
           <label for="jname">Your full name</label>
           <div class="in"><input id="jname" autocomplete="name" maxlength="60" placeholder="e.g. Priya Kulkarni"></div>
+        </div>
+        <div class="field" id="jphoneField" hidden>
+          <label for="jphone">Your mobile number</label>
+          <div class="in"><span>+91</span><input id="jphone" inputmode="numeric" autocomplete="tel-national" maxlength="12" placeholder="98450 12345"></div>
         </div>
         <div class="field">
           <label>Which branch will you visit?</label>
@@ -208,26 +212,26 @@ $('#days').addEventListener('click', e => { const b = e.target.closest('[data-da
 $('#date').min = ist(); $('#date').max = ist(30);
 $('#date').addEventListener('change', () => { if($('#date').value) $('#days').querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', false)); });
 
-let mode = 'full';
+let mode = 'phone', found = '';
 const fullName = v => v.trim().replace(/\s+/g,' ').split(' ').filter(w => /[a-z]/i.test(w)).length >= 2;
 document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if(!b) return;
   mode = b.dataset.mode; document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-pressed', x === b));
-  $('#nameField').hidden = mode === 'phone'; $('#eCheck').textContent = '';
-  $('#checkLead').textContent = mode === 'phone' ? 'Enter the mobile number you gave at the salon.' : 'Enter your details exactly as given at the salon.';
+  $('#nameField').hidden = mode === 'phone'; $('#phoneField').hidden = mode === 'name'; $('#eCheck').textContent = '';
+  $('#checkLead').textContent = mode === 'phone' ? 'Enter the mobile number you gave at the salon.' : 'Enter your first name and surname as given at the salon.';
   (mode === 'phone' ? $('#phone') : $('#name')).focus(); });
 
 $('#fCheck').addEventListener('submit', async e => {
   e.preventDefault();
   const name = $('#name').value.trim().replace(/\s+/g,' '), ph = digits($('#phone').value);
   $('#eCheck').textContent = '';
-  if(mode === 'phone') return checkPhone(ph);
-  if(!fullName(name)) return $('#eCheck').textContent = ERR.name;
-  if(ph.length !== 10) return $('#eCheck').textContent = ERR.phone;
+  if(mode === 'phone' && ph.length !== 10) return $('#eCheck').textContent = ERR.phone;
+  if(mode === 'name' && !fullName(name)) return $('#eCheck').textContent = ERR.name;
   $('#bCheck').disabled = true; $('#bCheck').textContent = 'Checking…';
   try{
-    const r = await rpc('salon_member_check', {p_phone: ph, p_name: name});
+    const r = mode === 'phone' ? await rpc('salon_member_check_phone', {p_phone: ph})
+                               : await rpc('salon_member_check_name', {p_name: name});
     if(r.error) return $('#eCheck').textContent = ERR[r.error] || 'Something went wrong. Please try again.';
-    showResult(r, title(name));
+    showResult(r, r.name ? title(r.name) : title(name));
   }catch(_){
     $('#eCheck').textContent = 'Could not connect. Check your internet and try again.';
   }finally{ $('#bCheck').disabled = false; $('#bCheck').textContent = 'Check membership'; }
@@ -239,28 +243,10 @@ function card(cls, pill, name, label, value){
     <div class="meta"><div>${label}<b>${value}</b></div><div style="text-align:right">Plan<b>Member · 12 months</b></div></div></div>`;
 }
 
-async function checkPhone(ph){
-  if(ph.length !== 10) return $('#eCheck').textContent = ERR.phone;
-  $('#bCheck').disabled = true; $('#bCheck').textContent = 'Checking…';
-  try{
-    const r = await rpc('salon_member_check_phone', {p_phone: ph});
-    if(r.error) return $('#eCheck').textContent = ERR[r.error] || 'Something went wrong. Please try again.';
-    const box = $('#result');
-    if(r.status === 'active') box.innerHTML = `<div class="stat ok"><div class="big">✓ Active member</div><p>This number has an active membership. Check with your name to see the valid-till date.</p></div>`;
-    else if(r.status === 'expiring') box.innerHTML = `<div class="stat warn"><div class="big">Renew soon</div><p>This membership ends in the next 15 days. Renew to keep your member rates.</p></div>`;
-    else box.innerHTML = `<div class="stat off"><div class="big">No active membership</div><p>We couldn't find an active membership for this number. Join today:</p></div>`;
-    kind = r.status === 'expiring' ? 'renew' : 'join';
-    $('#bJoin').textContent = kind === 'renew' ? 'Renew membership · ₹1,000' : 'Become a member · ₹1,000';
-    $('#joinBox').hidden = r.status === 'active';
-    $('#jnameField').hidden = false;
-    show('#sResult'); scrollTo({top:0, behavior:'smooth'});
-  }catch(_){
-    $('#eCheck').textContent = 'Could not connect. Check your internet and try again.';
-  }finally{ $('#bCheck').disabled = false; $('#bCheck').textContent = 'Check membership'; }
-}
-
 function showResult(r, name){
-  $('#jnameField').hidden = true;
+  found = r.name ? title(r.name) : '';
+  $('#jnameField').hidden = !!found;          // name known from the salon records
+  $('#jphoneField').hidden = mode === 'phone'; // phone known when checked by number
   const box = $('#result');
   if(r.status === 'active'){
     box.innerHTML = card('', '✓ Active', name, 'Valid till', fmt(r.end)) +
@@ -271,23 +257,30 @@ function showResult(r, name){
   }else if(r.status === 'expired'){
     box.innerHTML = card('off', 'Ended', name, 'Ended on', fmt(r.end)) +
       `<div class="note info">Renew today to get member rates again.</div>`;
+  }else if(r.status === 'many'){
+    box.innerHTML = `<h2>Please use your mobile number</h2><div class="note info">More than one client has this name. Check with your mobile number instead.</div>`;
+  }else if(r.status === 'notfound'){
+    box.innerHTML = `<h2>Not found</h2><p class="lead">We couldn't find "${esc(name)}". Check the spelling, try your mobile number, or join today:</p>`;
   }else if(r.status === 'mismatch'){
     box.innerHTML = `<h2>Details don't match</h2><div class="note bad">The full name doesn't match our records for this number. Please type your first name and surname as given at the salon, or ask at the counter.</div>`;
   }else{
-    box.innerHTML = `<h2>Not a member yet</h2><p class="lead">Hi ${esc(name.split(' ')[0])}, we couldn't find a membership for this number. Join today:</p>`;
+    box.innerHTML = found ? `<h2>Not a member yet</h2><p class="lead">Hi ${esc(found.split(' ')[0])}, you don't have a membership yet. Join today:</p>`
+                          : `<h2>Not a member yet</h2><p class="lead">We couldn't find a membership for this number. Join today:</p>`;
   }
   kind = (r.status === 'expired' || r.status === 'expiring') ? 'renew' : 'join';
   $('#bJoin').textContent = kind === 'renew' ? 'Renew membership · ₹1,000' : 'Become a member · ₹1,000';
-  $('#joinBox').hidden = r.status === 'active' || r.status === 'mismatch';
+  $('#joinBox').hidden = ['active','mismatch','many'].includes(r.status);
   show('#sResult'); scrollTo({top:0, behavior:'smooth'});
 }
 
 $('#fJoin').addEventListener('submit', async e => {
   e.preventDefault();
   $('#eJoin').textContent = ''; $('#bJoin').disabled = true;
-  const raw = mode === 'phone' ? $('#jname').value : $('#name').value;
-  if(!fullName(raw)){ $('#bJoin').disabled = false; return $('#eJoin').textContent = ERR.name; }
-  const name = title(raw), ph = digits($('#phone').value), date = $('#date').value || ist(day);
+  const raw = found || (mode === 'phone' ? $('#jname').value : $('#name').value);
+  if(!found && !fullName(raw)){ $('#bJoin').disabled = false; return $('#eJoin').textContent = ERR.name; }
+  const ph = digits(mode === 'phone' ? $('#phone').value : $('#jphone').value);
+  if(ph.length !== 10){ $('#bJoin').disabled = false; return $('#eJoin').textContent = ERR.phone; }
+  const name = title(raw), date = $('#date').value || ist(day);
   try{
     const r = await rpc('salon_member_request', {p_name:name, p_phone:ph, p_branch:branch, p_date:date, p_kind:kind});
     if(r.error) return $('#eJoin').textContent = ERR[r.error] || 'Something went wrong. Please try again.';
@@ -302,7 +295,7 @@ $('#fJoin').addEventListener('submit', async e => {
   }finally{ $('#bJoin').disabled = false; }
 });
 
-$('#bAgain').addEventListener('click', () => { $('#name').value = ''; $('#phone').value = ''; $('#jname').value = ''; show('#sCheck'); (mode === 'phone' ? $('#phone') : $('#name')).focus(); });
+$('#bAgain').addEventListener('click', () => { $('#name').value = ''; $('#phone').value = ''; $('#jname').value = ''; $('#jphone').value = ''; show('#sCheck'); (mode === 'phone' ? $('#phone') : $('#name')).focus(); });
 }
 </script>
 </body>
